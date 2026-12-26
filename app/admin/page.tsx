@@ -9,28 +9,14 @@ import {
 import { authLink, supabase } from '@/lib/supabase'
 import type { EboardMember } from '@/lib/eboard'
 import { deleteMember, photoUrl, replacePhoto, validatePhoto } from '@/lib/eboardPhotos'
-
-/* Camera roll bucket. Must match the name in Supabase → Storage.
-   Board photos are handled in lib/eboardPhotos.ts. */
-const PHOTO_BUCKET = 'photos'
+import {
+  deletePhoto, galleryUrl, groupByAlbum, loadPhotos, matchAlbumName, uploadPhoto, type GalleryPhoto,
+} from '@/lib/gallery'
 
 const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp'
 const MAX_BIO = 600
 const MIN_PASSWORD = 8
 
-type Resource = {
-  id: string
-  title: string | null
-  url: string | null
-  category: string | null
-  description: string | null
-}
-
-function publicUrl(bucket: string, path: string | null) {
-  if (!path) return null
-  if (/^https?:\/\//i.test(path)) return path // already a full URL
-  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl
-}
 function initials(name: string | null) {
   return (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase()
 }
@@ -81,12 +67,12 @@ export default function AdminPage() {
   const [ebBusy, setEbBusy] = useState(false)
   const ebPhotoRef = useRef<HTMLInputElement>(null)
 
-  // resources / camera_roll
-  const [photos, setPhotos] = useState<Resource[]>([])
+  // camera_roll (saved in the resources table)
+  const [photos, setPhotos] = useState<GalleryPhoto[]>([])
   const [rsLoading, setRsLoading] = useState(true)
   const [rsListErr, setRsListErr] = useState('')
   const [rsTitle, setRsTitle] = useState('')
-  const [rsCat, setRsCat] = useState('')
+  const [rsAlbum, setRsAlbum] = useState('')
   const [rsDesc, setRsDesc] = useState('')
   const [rsErr, setRsErr] = useState('')
   const [rsBusy, setRsBusy] = useState(false)
@@ -218,38 +204,42 @@ export default function AdminPage() {
     loadEboard()
   }
 
-  /* ---------- resources / camera_roll ---------- */
+  /* ---------- camera_roll ---------- */
+  const albums = groupByAlbum(photos)
+
   async function loadResources() {
     setRsLoading(true); setRsListErr('')
-    const { data, error } = await supabase.from('resources').select('*').order('created_at', { ascending: false })
+    const result = await loadPhotos()
     setRsLoading(false)
-    if (error) { setRsListErr(error.message); return }
-    setPhotos((data ?? []) as Resource[])
+    if (result.error) { setRsListErr(result.error); return }
+    setPhotos(result.photos)
   }
-  async function uploadResource() {
+
+  async function saveResource() {
     setRsErr('')
     const file = rsFileRef.current?.files?.[0]
     const title = rsTitle.trim()
+    const album = matchAlbumName(rsAlbum, albums)
     if (!file) { setRsErr('choose a photo first.'); return }
-    if (!title) { setRsErr('give it a title.'); return }
+    if (!title || !album) { setRsErr('title and album are required.'); return }
+    const photoProblem = validatePhoto(file)
+    if (photoProblem) { setRsErr(photoProblem); return }
+
     setRsBusy(true)
-    try {
-      const path = `${crypto.randomUUID()}-${file.name}`
-      const up = await supabase.storage.from(PHOTO_BUCKET).upload(path, file)
-      if (up.error) throw up.error
-      // store the storage path in resources.url, resolved to a public URL on read
-      const { error } = await supabase.from('resources').insert({ title, category: rsCat.trim(), description: rsDesc.trim(), url: up.data.path })
-      if (error) throw error
-      setRsTitle(''); setRsCat(''); setRsDesc('')
-      if (rsFileRef.current) rsFileRef.current.value = ''
-      loadResources()
-    } catch (e) { setRsErr((e as Error).message) }
+    const { error } = await uploadPhoto(file, { title, category: album, description: rsDesc.trim() })
     setRsBusy(false)
+    if (error) { setRsErr(`couldn't upload: ${error}`); return }
+
+    // Keep the album filled in, so adding several photos to it is quicker
+    setRsTitle(''); setRsDesc(''); setRsAlbum(album)
+    if (rsFileRef.current) rsFileRef.current.value = ''
+    loadResources()
   }
-  async function deleteResource(id: string, title: string | null) {
-    if (!confirm(`Delete ${title || 'this photo'}?`)) return
-    const { error } = await supabase.from('resources').delete().eq('id', id)
-    if (error) { alert(error.message); return }
+
+  async function removeResource(photo: GalleryPhoto) {
+    if (!confirm(`Delete ${photo.title}?`)) return
+    const { error } = await deletePhoto(photo)
+    if (error) { alert(error); return }
     loadResources()
   }
 
@@ -455,27 +445,42 @@ export default function AdminPage() {
                     <TbCamera color="#d9589a" size={19} /><span className="sect-title">camera_roll /</span>
                   </div>
                   <div className="addform">
-                    <label className="hint">photo <input ref={rsFileRef} type="file" accept="image/*" /></label>
-                    <input className="field" placeholder="title" value={rsTitle} onChange={(e) => setRsTitle(e.target.value)} />
-                    <input className="field" placeholder="category / album (optional)" value={rsCat} onChange={(e) => setRsCat(e.target.value)} />
-                    <textarea className="field" placeholder="description (optional)" value={rsDesc} onChange={(e) => setRsDesc(e.target.value)} />
+                    <label className="hint">
+                      photo (required): JPG, PNG or WebP, up to 5 MB{' '}
+                      <input ref={rsFileRef} type="file" accept={PHOTO_ACCEPT} />
+                    </label>
+                    <FormField label="title (required)">
+                      <input className="field" value={rsTitle} onChange={(e) => setRsTitle(e.target.value)} />
+                    </FormField>
+                    <FormField label="album (required): pick one or type a new name, like Fall Kickoff">
+                      <input className="field" list="album-names" value={rsAlbum} onChange={(e) => setRsAlbum(e.target.value)} />
+                    </FormField>
+                    <datalist id="album-names">
+                      {albums.map((album) => <option key={album.name} value={album.name} />)}
+                    </datalist>
+                    <FormField label="description (optional)">
+                      <textarea className="field" value={rsDesc} onChange={(e) => setRsDesc(e.target.value)} />
+                    </FormField>
                     {rsErr && <div className="err">{rsErr}</div>}
-                    <button className="pxbtn pink" disabled={rsBusy} onClick={uploadResource}><TbUpload size={13} style={{ verticalAlign: -1 }} /> {rsBusy ? 'uploading…' : 'upload'}</button>
+                    <button className="pxbtn pink" disabled={rsBusy} onClick={saveResource}><TbUpload size={13} /> {rsBusy ? 'uploading…' : 'upload'}</button>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(78px,1fr))', gap: 8 }}>
-                    {rsLoading && <div className="hint">loading…</div>}
-                    {!rsLoading && rsListErr && <div className="err">{rsListErr}</div>}
-                    {!rsLoading && !rsListErr && photos.length === 0 && <div className="hint">No photos yet.</div>}
-                    {!rsLoading && !rsListErr && photos.map((r) => {
-                      const url = publicUrl(PHOTO_BUCKET, r.url)
-                      return (
-                        <div className="thumb" key={r.id}>
-                          {url && <Image src={url} alt={r.title || ''} width={300} height={300} />}
-                          <span className="del" title="delete" onClick={() => deleteResource(r.id, r.title)}>✕</span>
-                        </div>
-                      )
-                    })}
-                  </div>
+
+                  {rsLoading && <div className="hint">loading…</div>}
+                  {!rsLoading && rsListErr && <div className="err">{rsListErr}</div>}
+                  {!rsLoading && !rsListErr && photos.length === 0 && <div className="hint">No photos yet.</div>}
+                  {!rsLoading && !rsListErr && albums.map((album) => (
+                    <div key={album.name} style={{ marginBottom: 16 }}>
+                      <div style={{ fontSize: 14, marginBottom: 6 }}>{album.name} ({album.photos.length})</div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))', gap: 8 }}>
+                        {album.photos.map((photo) => (
+                          <div className="thumb" key={photo.id}>
+                            <Image src={galleryUrl(photo.url)} alt={photo.title} title={photo.title} width={150} height={150} />
+                            <button className="del" aria-label={`Delete ${photo.title}`} onClick={() => removeResource(photo)}>✕</button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </section>
               )}
             </div>

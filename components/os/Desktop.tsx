@@ -102,7 +102,7 @@ export default function Desktop({ initialRoute, onLock, registerOpener }: Props)
       case 'join': return <JoinApp />
       case 'computer': return <ComputerApp />
       case 'recycle': return <RecycleApp />
-      case 'camera': return <CameraApp />
+      case 'camera': return <CameraApp tapToOpen={tapToOpen} />
     }
   }
 

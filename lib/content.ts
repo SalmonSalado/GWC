@@ -14,12 +14,6 @@ export const chapter = {
   hqUrl: 'https://girlswhocode.com',
 }
 
-export type GalleryPhoto = { src: string; alt: string }
-
-// Put photos in /public/gallery and list them here, e.g.
-// { src: '/gallery/kickoff.jpg', alt: 'Members at the fall kickoff' }
-export const gallery: GalleryPhoto[] = []
-
 // Easter egg: the recycle bin. Edit freely.
 export const deletedFiles = [
   'imposter_syndrome.exe',

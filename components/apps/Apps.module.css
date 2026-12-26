@@ -85,6 +85,23 @@
   border: 1px solid #bbb;
   box-shadow: 2px 3px 0 rgba(0, 0, 0, 0.2);
 }
+.photoButton { display: block; padding: 0; background: none; border: 0; cursor: pointer; }
+
+/* One photo, shown whole */
+.viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #eeeeec; }
+.viewerImage { position: relative; flex: 1; min-height: 0; margin: 12px; }
+.viewerImage img { object-fit: contain; }
+.viewerCaption {
+  flex-shrink: 0;
+  max-height: 35%;
+  overflow-y: auto;
+  padding: 10px 16px;
+  background: #fdfdfb;
+  border-top: 2px solid #b4b4b4;
+  font: 14px/1.5 var(--os-mono);
+  overflow-wrap: anywhere;
+}
+
 .empty {
   display: flex;
   flex-direction: column;
