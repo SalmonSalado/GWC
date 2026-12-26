@@ -3,23 +3,21 @@
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import {
-  TbFolder, TbHome, TbCamera, TbPlus, TbTrash,
+  TbFolder, TbHome, TbCamera, TbPlus, TbTrash, TbPencil,
   TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft,
 } from 'react-icons/tb'
-import { supabase } from '../../lib/supabase' // or: '@/lib/supabase'
+import { authLink, supabase } from '@/lib/supabase'
+import type { EboardMember } from '@/lib/eboard'
+import { deleteMember, photoUrl, replacePhoto, validatePhoto } from '@/lib/eboardPhotos'
 
-/* Storage bucket names — must match the buckets in Supabase → Storage. */
-const EBOARD_BUCKET = 'eboard-photos'
+/* Camera roll bucket. Must match the name in Supabase → Storage.
+   Board photos are handled in lib/eboardPhotos.ts. */
 const PHOTO_BUCKET = 'photos'
 
-type Member = {
-  id: string
-  name: string
-  role: string | null
-  fact: string | null
-  bio: string | null
-  photo_path: string | null
-}
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp'
+const MAX_BIO = 600
+const MIN_PASSWORD = 8
+
 type Resource = {
   id: string
   title: string | null
@@ -37,24 +35,44 @@ function initials(name: string | null) {
   return (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase()
 }
 
+// A form input with its description above it
+function FormField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+      {label}
+      {children}
+    </label>
+  )
+}
+
 export default function AdminPage() {
-  const [phase, setPhase] = useState<'checking' | 'login' | 'denied' | 'admin'>('checking')
+  const [phase, setPhase] = useState<'checking' | 'login' | 'password' | 'denied' | 'admin'>('checking')
   const [who, setWho] = useState('')
 
   // login form
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
-  const [loginErr, setLoginErr] = useState('')
+  const [loginErr, setLoginErr] = useState(
+    authLink.error ? 'this link expired or was already used. ask for a new one.' : ''
+  )
   const [loginBusy, setLoginBusy] = useState(false)
+
+  // set-password form (people arriving from an invite or reset email)
+  const [newPass, setNewPass] = useState('')
+  const [confirmPass, setConfirmPass] = useState('')
+  const [passErr, setPassErr] = useState('')
+  const [passBusy, setPassBusy] = useState(false)
 
   // tabs
   const [tab, setTab] = useState<'home' | 'eboard' | 'roll'>('home')
 
   // eboard
-  const [members, setMembers] = useState<Member[]>([])
+  const [members, setMembers] = useState<EboardMember[]>([])
   const [ebLoading, setEbLoading] = useState(true)
   const [ebListErr, setEbListErr] = useState('')
   const [ebOpen, setEbOpen] = useState(false)
+  // the member being edited; null means the form adds a new one
+  const [editing, setEditing] = useState<EboardMember | null>(null)
   const [ebName, setEbName] = useState('')
   const [ebRole, setEbRole] = useState('')
   const [ebFact, setEbFact] = useState('')
@@ -112,6 +130,17 @@ export default function AdminPage() {
     await supabase.auth.signOut()
     setPhase('login')
   }
+  async function savePassword() {
+    setPassErr('')
+    if (newPass.length < MIN_PASSWORD) { setPassErr(`use at least ${MIN_PASSWORD} characters.`); return }
+    if (newPass !== confirmPass) { setPassErr("the passwords don't match."); return }
+    setPassBusy(true)
+    const { error } = await supabase.auth.updateUser({ password: newPass })
+    setPassBusy(false)
+    if (error) { setPassErr(error.message); return }
+    setNewPass(''); setConfirmPass('')
+    init()
+  }
 
   /* ---------- eboard ---------- */
   async function loadEboard() {
@@ -119,35 +148,73 @@ export default function AdminPage() {
     const { data, error } = await supabase.from('eboard').select('*').order('created_at', { ascending: true })
     setEbLoading(false)
     if (error) { setEbListErr(error.message); return }
-    setMembers((data ?? []) as Member[])
+    setMembers((data ?? []) as EboardMember[])
   }
-  async function addMember() {
+  function openNewForm() {
+    setEditing(null)
+    setEbName(''); setEbRole(''); setEbFact(''); setEbBio('')
     setEbErr('')
-    const name = ebName.trim(), role = ebRole.trim()
-    if (!name || !role) { setEbErr('name and role are required.'); return }
-    setEbBusy(true)
-    try {
-      let photo_path: string | null = null
-      const file = ebPhotoRef.current?.files?.[0]
-      if (file) {
-        const path = `${crypto.randomUUID()}-${file.name}`
-        const up = await supabase.storage.from(EBOARD_BUCKET).upload(path, file)
-        if (up.error) throw up.error
-        photo_path = up.data.path
-      }
-      const { error } = await supabase.from('eboard').insert({ name, role, fact: ebFact.trim(), bio: ebBio.trim(), photo_path })
-      if (error) throw error
-      setEbName(''); setEbRole(''); setEbFact(''); setEbBio('')
-      if (ebPhotoRef.current) ebPhotoRef.current.value = ''
-      setEbOpen(false)
-      loadEboard()
-    } catch (e) { setRsErr((e as Error).message) }
-    setEbBusy(false)
+    setEbOpen(true)
   }
-  async function deleteMember(id: string, name: string) {
-    if (!confirm(`Delete ${name}?`)) return
-    const { error } = await supabase.from('eboard').delete().eq('id', id)
-    if (error) { alert(error.message); return }
+  function openEditForm(member: EboardMember) {
+    setEditing(member)
+    setEbName(member.name)
+    setEbRole(member.role ?? '')
+    setEbFact(member.fact ?? '')
+    setEbBio(member.bio ?? '')
+    setEbErr('')
+    setEbOpen(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  function closeForm() {
+    setEditing(null)
+    setEbErr('')
+    setEbOpen(false)
+  }
+
+  async function saveMember() {
+    setEbErr('')
+    const name = ebName.trim()
+    const role = ebRole.trim()
+    const file = ebPhotoRef.current?.files?.[0]
+    if (!name || !role) { setEbErr('name and role are required.'); return }
+    const photoProblem = file ? validatePhoto(file) : null
+    if (photoProblem) { setEbErr(photoProblem); return }
+
+    setEbBusy(true)
+
+    // Save the text first, because a new member needs an id before the photo.
+    // .select() returns the saved row. If Supabase blocks the change,
+    // it returns no rows and no error, so check for both.
+    const fields = { name, role, fact: ebFact.trim(), bio: ebBio.trim() || null }
+    const { data, error } = editing
+      ? await supabase.from('eboard').update(fields).eq('id', editing.id).select()
+      : await supabase.from('eboard').insert(fields).select()
+    if (error || !data?.length) {
+      setEbErr(`couldn't save: ${error?.message ?? "you don't have permission."}`)
+      setEbBusy(false)
+      return
+    }
+
+    const saved = data[0] as EboardMember
+    const photoResult = file ? await replacePhoto(saved.id, saved.photo_path, file) : {}
+    setEbBusy(false)
+    loadEboard()
+
+    if (photoResult.error) {
+      // Keep the form open on the saved member, so trying again won't add them twice
+      setEditing(saved)
+      setEbErr(`saved ${name}, but the photo didn't upload: ${photoResult.error} choose it again to retry.`)
+      return
+    }
+    closeForm()
+  }
+
+  async function removeMember(member: EboardMember) {
+    if (!confirm(`Delete ${member.name}?`)) return
+    const { error } = await deleteMember(member.id, member.photo_path)
+    if (error) { alert(error); return }
+    if (editing?.id === member.id) closeForm()
     loadEboard()
   }
 
@@ -186,9 +253,14 @@ export default function AdminPage() {
     loadResources()
   }
 
-   // Check who's signed in when the page opens
+  // Check who's signed in when the page opens
   useEffect(() => {
     async function start() {
+      // Invite and reset links sign the person in, then they choose a password
+      if (authLink.setPassword) {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user) { setWho(user.email ?? ''); setPhase('password'); return }
+      }
       await init()
     }
     start()
@@ -215,12 +287,44 @@ export default function AdminPage() {
               <div className="center" style={{ padding: '16px 0' }}>
                 <div style={{ fontSize: 17, marginBottom: 14 }}>gwc_admin</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 9, textAlign: 'left' }}>
-                  <input className="field" type="email" placeholder="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
-                  <input className="field" type="password" placeholder="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') signIn() }} />
+                  <FormField label="email">
+                    <input className="field" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  </FormField>
+                  <FormField label="password">
+                    <input className="field" type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') signIn() }} />
+                  </FormField>
                   {loginErr && <div className="err">{loginErr}</div>}
                   <button className="pxbtn pink" disabled={loginBusy} onClick={signIn}>{loginBusy ? 'signing in…' : 'sign in'}</button>
                 </div>
                 <div className="hint" style={{ marginTop: 12 }}>accounts are created in supabase; there is no public sign-up.</div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  if (phase === 'password') {
+    return (
+      <div className="gwc-admin">
+        <main className="monitor">
+          <div className="window">
+            <div className="titlebar"><TbLock color="#555" size={16} /><span style={{ fontSize: 15 }}>set_password</span><div className="dots"><span className="dot y" /><span className="dot r" /></div></div>
+            <div className="content">
+              <div className="center" style={{ padding: '16px 0' }}>
+                <div style={{ fontSize: 17, marginBottom: 6 }}>choose a password</div>
+                <div className="hint" style={{ marginBottom: 14 }}>for {who}</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 9, textAlign: 'left' }}>
+                  <FormField label={`new password (at least ${MIN_PASSWORD} characters)`}>
+                    <input className="field" type="password" autoComplete="new-password" value={newPass} onChange={(e) => setNewPass(e.target.value)} />
+                  </FormField>
+                  <FormField label="type it again">
+                    <input className="field" type="password" autoComplete="new-password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') savePassword() }} />
+                  </FormField>
+                  {passErr && <div className="err">{passErr}</div>}
+                  <button className="pxbtn pink" disabled={passBusy} onClick={savePassword}>{passBusy ? 'saving…' : 'save password'}</button>
+                </div>
               </div>
             </div>
           </div>
@@ -293,19 +397,32 @@ export default function AdminPage() {
                 <section>
                   <div className="sect-head">
                     <span className="sect-title">eboard /</span>
-                    <button className="pxbtn pink" onClick={() => setEbOpen((v) => !v)}><TbPlus size={13} style={{ verticalAlign: -1 }} /> new</button>
+                    <button className="pxbtn pink" onClick={openNewForm}><TbPlus size={13} style={{ verticalAlign: -1 }} /> new</button>
                   </div>
                   {ebOpen && (
                     <div className="addform">
-                      <input className="field" placeholder="name" value={ebName} onChange={(e) => setEbName(e.target.value)} />
-                      <input className="field" placeholder="role" value={ebRole} onChange={(e) => setEbRole(e.target.value)} />
-                      <input className="field" placeholder="fun fact" value={ebFact} onChange={(e) => setEbFact(e.target.value)} />
-                      <textarea className="field" placeholder="bio (optional)" value={ebBio} onChange={(e) => setEbBio(e.target.value)} />
-                      <label className="hint">photo (optional) <input ref={ebPhotoRef} type="file" accept="image/*" /></label>
+                      <div style={{ fontSize: 14 }}>{editing ? `editing ${editing.name}` : 'new member'}</div>
+                      <FormField label="name (required)">
+                        <input className="field" value={ebName} onChange={(e) => setEbName(e.target.value)} />
+                      </FormField>
+                      <FormField label="role (required), like President or Treasurer">
+                        <input className="field" value={ebRole} onChange={(e) => setEbRole(e.target.value)} />
+                      </FormField>
+                      <FormField label="fun fact (optional)">
+                        <input className="field" value={ebFact} onChange={(e) => setEbFact(e.target.value)} />
+                      </FormField>
+                      <FormField label={`bio (optional): major, year, what they do on the board. up to ${MAX_BIO} characters`}>
+                        <textarea className="field" maxLength={MAX_BIO} value={ebBio} onChange={(e) => setEbBio(e.target.value)} />
+                      </FormField>
+                      <label className="hint">
+                        {editing?.photo_path ? 'replace photo (optional)' : 'photo (optional)'}: JPG, PNG or WebP, up to 5 MB{' '}
+                        {/* the key clears the chosen file when the form switches to another member */}
+                        <input key={editing?.id ?? 'new'} ref={ebPhotoRef} type="file" accept={PHOTO_ACCEPT} />
+                      </label>
                       {ebErr && <div className="err">{ebErr}</div>}
                       <div style={{ display: 'flex', gap: 8 }}>
-                        <button className="pxbtn pink" disabled={ebBusy} onClick={addMember}>{ebBusy ? 'saving…' : 'save'}</button>
-                        <button className="pxbtn" onClick={() => { setEbOpen(false); setEbErr('') }}>cancel</button>
+                        <button className="pxbtn pink" disabled={ebBusy} onClick={saveMember}>{ebBusy ? 'saving…' : editing ? 'save changes' : 'add member'}</button>
+                        <button className="pxbtn" disabled={ebBusy} onClick={closeForm}>cancel</button>
                       </div>
                     </div>
                   )}
@@ -314,7 +431,7 @@ export default function AdminPage() {
                     {!ebLoading && ebListErr && <div className="err">{ebListErr}</div>}
                     {!ebLoading && !ebListErr && members.length === 0 && <div className="hint">No members yet.</div>}
                     {!ebLoading && !ebListErr && members.map((m) => {
-                      const url = publicUrl(EBOARD_BUCKET, m.photo_path)
+                      const url = photoUrl(m.photo_path)
                       return (
                         <div className="row" key={m.id}>
                           <div className="avatar">{url ? <Image src={url} alt="" width={34} height={34} /> : initials(m.name)}</div>
@@ -322,7 +439,8 @@ export default function AdminPage() {
                             <div style={{ fontSize: 14 }}>{m.name}</div>
                             <div className="hint">{m.role}</div>
                           </div>
-                          <TbTrash title="delete" color="#df5f3b" style={{ cursor: 'pointer' }} onClick={() => deleteMember(m.id, m.name)} />
+                          <button className="pxbtn" disabled={ebBusy} onClick={() => openEditForm(m)}><TbPencil size={13} /> edit</button>
+                          <button className="pxbtn" disabled={ebBusy} onClick={() => removeMember(m)}><TbTrash size={13} color="#df5f3b" /> delete</button>
                         </div>
                       )
                     })}
