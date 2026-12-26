@@ -1,14 +1,15 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Image from 'next/image'
 import {
-  TbFolder, TbHome, TbCamera, TbHeart, TbFileText, TbPlus, TbTrash,
+  TbFolder, TbHome, TbCamera, TbPlus, TbTrash,
   TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft,
 } from 'react-icons/tb'
 import { supabase } from '../../lib/supabase' // or: '@/lib/supabase'
 
 /* Storage bucket names — must match the buckets in Supabase → Storage. */
-const EBOARD_BUCKET = 'eboard'
+const EBOARD_BUCKET = 'eboard-photos'
 const PHOTO_BUCKET = 'photos'
 
 type Member = {
@@ -77,11 +78,6 @@ export default function AdminPage() {
   const [clock, setClock] = useState('--:--')
 
   useEffect(() => {
-    init()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
     const t = () => {
       const d = new Date()
       setClock(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)
@@ -145,7 +141,7 @@ export default function AdminPage() {
       if (ebPhotoRef.current) ebPhotoRef.current.value = ''
       setEbOpen(false)
       loadEboard()
-    } catch (e: any) { setEbErr(e.message) }
+    } catch (e) { setRsErr((e as Error).message) }
     setEbBusy(false)
   }
   async function deleteMember(id: string, name: string) {
@@ -180,7 +176,7 @@ export default function AdminPage() {
       setRsTitle(''); setRsCat(''); setRsDesc('')
       if (rsFileRef.current) rsFileRef.current.value = ''
       loadResources()
-    } catch (e: any) { setRsErr(e.message) }
+    } catch (e) { setRsErr((e as Error).message) }
     setRsBusy(false)
   }
   async function deleteResource(id: string, title: string | null) {
@@ -189,6 +185,15 @@ export default function AdminPage() {
     if (error) { alert(error.message); return }
     loadResources()
   }
+
+   // Check who's signed in when the page opens
+  useEffect(() => {
+    async function start() {
+      await init()
+    }
+    start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /* ============================ render ============================ */
 
@@ -312,7 +317,7 @@ export default function AdminPage() {
                       const url = publicUrl(EBOARD_BUCKET, m.photo_path)
                       return (
                         <div className="row" key={m.id}>
-                          <div className="avatar">{url ? <img src={url} alt="" /> : initials(m.name)}</div>
+                          <div className="avatar">{url ? <Image src={url} alt="" width={34} height={34} /> : initials(m.name)}</div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 14 }}>{m.name}</div>
                             <div className="hint">{m.role}</div>
@@ -347,7 +352,7 @@ export default function AdminPage() {
                       const url = publicUrl(PHOTO_BUCKET, r.url)
                       return (
                         <div className="thumb" key={r.id}>
-                          {url && <img src={url} alt={r.title || ''} />}
+                          {url && <Image src={url} alt={r.title || ''} width={300} height={300} />}
                           <span className="del" title="delete" onClick={() => deleteResource(r.id, r.title)}>✕</span>
                         </div>
                       )
