@@ -135,3 +135,78 @@ button { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }
+
+/* ===================================================================
+   gwc_admin — retro desktop-OS skin for /admin
+   Paste this at the END of app/globals.css.
+   Everything is scoped under .gwc-admin so it can't touch the homepage.
+   Font: add 'Pixelify Sans' to your font loading (next/font or a <link>
+   in app/layout.tsx); it falls back to monospace if absent.
+   =================================================================== */
+
+.gwc-admin{
+  --desktop:#86b4d8; --frame:#cfcdc7; --ink:#2b2b2b;
+  --titlebar:#cdc9c1; --toolbar:#e2e0da; --sidebar:#dcd9d2; --content:#efeeec;
+  --label:#2b3a5c; --muted:#6a6860; --pink:#d9589a; --pink-soft:#efa8cc;
+  --pink-sel:#f3cde0; --folder:#e3b94a; --green:#2f7d44; --red:#df5f3b; --yellow:#e6c04a;
+  font-family:'Pixelify Sans', monospace;
+  min-height:100vh; background:#b9c4cc;
+  display:flex; justify-content:center; align-items:flex-start;
+  padding:24px 16px;
+}
+.gwc-admin *{ box-sizing:border-box; }
+
+.gwc-admin .monitor{ width:100%; max-width:820px; background:var(--desktop); border:3px solid var(--frame); border-radius:14px; padding:14px 14px 0; }
+.gwc-admin .window{ border:2px solid var(--ink); border-radius:7px; overflow:hidden; background:var(--content); }
+
+.gwc-admin .titlebar{ background:var(--titlebar); display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:2px solid var(--ink); }
+.gwc-admin .titlebar .dots{ margin-left:auto; display:flex; gap:7px; }
+.gwc-admin .dot{ width:13px; height:13px; border-radius:50%; }
+.gwc-admin .dot.y{ background:var(--yellow); border:1.5px solid #9a7d1e; }
+.gwc-admin .dot.r{ background:var(--red); border:1.5px solid #9a3a22; }
+
+.gwc-admin .toolbar{ background:var(--toolbar); display:flex; align-items:center; gap:9px; padding:7px 12px; border-bottom:2px solid var(--ink); }
+.gwc-admin .addr{ flex:1; background:#fff; border:2px solid #9a988f; border-radius:3px; padding:4px 9px; font-size:13px; color:var(--label); }
+
+.gwc-admin .body{ display:flex; min-height:380px; }
+.gwc-admin .sidebar{ width:158px; flex-shrink:0; background:var(--sidebar); border-right:2px solid var(--ink); padding:10px 8px; display:flex; flex-direction:column; gap:3px; }
+.gwc-admin .content{ flex:1; min-width:0; padding:14px; }
+
+.gwc-admin .navf{ display:flex; align-items:center; gap:9px; padding:7px 9px; font-size:15px; cursor:pointer; color:var(--ink); border-radius:3px; border:2px solid transparent; background:none; font-family:inherit; text-align:left; width:100%; }
+.gwc-admin .navf.on{ background:var(--pink-sel); border:2px solid var(--pink); }
+.gwc-admin .navf.disabled{ opacity:0.45; cursor:not-allowed; }
+.gwc-admin .signin{ margin-top:auto; font-size:12px; color:var(--muted); border-top:2px solid #c3c0b8; padding-top:9px; }
+.gwc-admin .signin a{ color:var(--label); cursor:pointer; text-decoration:underline; }
+
+.gwc-admin .pxbtn{ font-family:inherit; border:2px solid var(--ink); background:#e8e6e0; color:var(--ink); font-size:14px; padding:5px 12px; cursor:pointer; border-radius:3px; display:inline-flex; align-items:center; gap:6px; }
+.gwc-admin .pxbtn:active{ background:#cfccc4; }
+.gwc-admin .pxbtn.pink{ background:var(--pink-soft); }
+.gwc-admin .pxbtn:disabled{ opacity:0.5; cursor:default; }
+
+.gwc-admin .gitem{ display:flex; flex-direction:column; align-items:center; gap:7px; padding:12px 6px; border-radius:4px; cursor:pointer; border:2px solid transparent; }
+.gwc-admin .gitem:hover{ background:#dfe8fa; border:2px dashed var(--label); }
+.gwc-admin .gitem span{ font-size:13px; color:var(--label); text-align:center; }
+.gwc-admin .gitem.locked{ opacity:0.5; cursor:not-allowed; }
+
+.gwc-admin .row{ background:#fff; border:2px solid var(--ink); border-radius:4px; padding:9px 11px; display:flex; align-items:center; gap:11px; }
+.gwc-admin .avatar{ width:34px; height:34px; border:2px solid var(--ink); border-radius:3px; display:flex; align-items:center; justify-content:center; font-size:12px; overflow:hidden; background:var(--pink-soft); flex-shrink:0; }
+.gwc-admin .avatar img{ width:100%; height:100%; object-fit:cover; }
+
+.gwc-admin .sect-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+.gwc-admin .sect-title{ font-size:17px; }
+.gwc-admin .field{ background:#fff; border:2px solid #9a988f; border-radius:3px; padding:6px 9px; font-size:13px; color:var(--label); font-family:inherit; width:100%; }
+.gwc-admin textarea.field{ resize:vertical; min-height:48px; }
+.gwc-admin .hint{ font-size:12px; color:var(--muted); }
+.gwc-admin .err{ font-size:13px; color:#c53a28; }
+
+.gwc-admin .thumb{ aspect-ratio:1; border:2px solid var(--ink); border-radius:4px; overflow:hidden; position:relative; background:#cfccc4; }
+.gwc-admin .thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
+.gwc-admin .thumb .del{ position:absolute; top:3px; right:3px; background:#fff; border:1.5px solid var(--ink); border-radius:3px; cursor:pointer; font-size:12px; padding:1px 4px; color:var(--red); line-height:1; }
+
+.gwc-admin .addform{ background:#fff; border:2px solid var(--ink); border-radius:4px; padding:12px; display:flex; flex-direction:column; gap:9px; margin-bottom:12px; }
+
+.gwc-admin .taskbar{ display:flex; align-items:center; gap:10px; padding:8px 6px; }
+.gwc-admin .taskbar .clock{ margin-left:auto; font-size:13px; color:var(--ink); display:inline-flex; align-items:center; gap:7px; }
+
+.gwc-admin .center{ max-width:320px; margin:0 auto; text-align:center; }
+

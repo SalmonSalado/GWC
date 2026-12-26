@@ -1,323 +1,370 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import Image from 'next/image'
-import Link from 'next/link'
-import type { User } from '@supabase/supabase-js'
-import { authLink, supabase } from '../../lib/supabase'
-import type { EboardMember } from '../../lib/eboard'
-import { deleteMember, photoUrl, replacePhoto, validatePhoto } from '../../lib/eboardPhotos'
+import { useEffect, useRef, useState } from 'react'
+import {
+  TbFolder, TbHome, TbCamera, TbHeart, TbFileText, TbPlus, TbTrash,
+  TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft,
+} from 'react-icons/tb'
+import { supabase } from '../../lib/supabase' // or: '@/lib/supabase'
 
-const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp'
-const MAX_BIO = 600
+/* Storage bucket names — must match the buckets in Supabase → Storage. */
+const EBOARD_BUCKET = 'eboard'
+const PHOTO_BUCKET = 'photos'
 
-export default function Admin() {
-  const [user, setUser] = useState<User | null>(null)
-  const [checking, setChecking] = useState(true)
+type Member = {
+  id: string
+  name: string
+  role: string | null
+  fact: string | null
+  bio: string | null
+  photo_path: string | null
+}
+type Resource = {
+  id: string
+  title: string | null
+  url: string | null
+  category: string | null
+  description: string | null
+}
 
-  // login form state
+function publicUrl(bucket: string, path: string | null) {
+  if (!path) return null
+  if (/^https?:\/\//i.test(path)) return path // already a full URL
+  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl
+}
+function initials(name: string | null) {
+  return (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase()
+}
+
+export default function AdminPage() {
+  const [phase, setPhase] = useState<'checking' | 'login' | 'denied' | 'admin'>('checking')
+  const [who, setWho] = useState('')
+
+  // login form
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [loginError, setLoginError] = useState(
-    authLink.error ? 'This link has expired or was already used. Ask a board admin to send a new invite.' : ''
-  )
-  const [loggingIn, setLoggingIn] = useState(false)
+  const [pass, setPass] = useState('')
+  const [loginErr, setLoginErr] = useState('')
+  const [loginBusy, setLoginBusy] = useState(false)
 
-  // set-password form state (people arriving from an invite or reset email)
-  const [needsPassword, setNeedsPassword] = useState(authLink.setPassword)
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [passwordError, setPasswordError] = useState('')
-  const [savingPassword, setSavingPassword] = useState(false)
+  // tabs
+  const [tab, setTab] = useState<'home' | 'eboard' | 'roll'>('home')
 
-  // eboard form state
-  const [eboard, setEboard] = useState<EboardMember[]>([])
-  const [name, setName] = useState('')
-  const [role, setRole] = useState('')
-  const [fact, setFact] = useState('')
-  const [bio, setBio] = useState('')
-  const [photo, setPhoto] = useState<File | null>(null)
-  // bumping this clears the file picker after a save
-  const [photoInputKey, setPhotoInputKey] = useState(0)
-  // the member being edited; null means the form adds a new one
-  const [editing, setEditing] = useState<EboardMember | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [eboardError, setEboardError] = useState('')
+  // eboard
+  const [members, setMembers] = useState<Member[]>([])
+  const [ebLoading, setEbLoading] = useState(true)
+  const [ebListErr, setEbListErr] = useState('')
+  const [ebOpen, setEbOpen] = useState(false)
+  const [ebName, setEbName] = useState('')
+  const [ebRole, setEbRole] = useState('')
+  const [ebFact, setEbFact] = useState('')
+  const [ebBio, setEbBio] = useState('')
+  const [ebErr, setEbErr] = useState('')
+  const [ebBusy, setEbBusy] = useState(false)
+  const ebPhotoRef = useRef<HTMLInputElement>(null)
 
-  // Check session on mount
+  // resources / camera_roll
+  const [photos, setPhotos] = useState<Resource[]>([])
+  const [rsLoading, setRsLoading] = useState(true)
+  const [rsListErr, setRsListErr] = useState('')
+  const [rsTitle, setRsTitle] = useState('')
+  const [rsCat, setRsCat] = useState('')
+  const [rsDesc, setRsDesc] = useState('')
+  const [rsErr, setRsErr] = useState('')
+  const [rsBusy, setRsBusy] = useState(false)
+  const rsFileRef = useRef<HTMLInputElement>(null)
+
+  // clock
+  const [clock, setClock] = useState('--:--')
+
   useEffect(() => {
-    async function checkUser() {
-      const { data } = await supabase.auth.getUser()
-      setUser(data.user)
-      setChecking(false)
-    }
-    checkUser()
+    init()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Load eboard once we're logged in with a password set
   useEffect(() => {
-    if (user && !needsPassword) loadEboard()
-  }, [user, needsPassword])
+    const t = () => {
+      const d = new Date()
+      setClock(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)
+    }
+    t()
+    const id = setInterval(t, 10000)
+    return () => clearInterval(id)
+  }, [])
 
-  async function loadEboard() {
-    const { data, error } = await supabase
-      .from('eboard')
-      .select('*')
-      .order('created_at', { ascending: true })
-    if (error) setEboardError(`Couldn't load the board: ${error.message}`)
-    else setEboard((data ?? []) as EboardMember[])
+  async function init() {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setPhase('login'); return }
+    const { data: adminRow } = await supabase
+      .from('admins').select('user_id').eq('user_id', user.id).maybeSingle()
+    if (!adminRow) { setPhase('denied'); return }
+    setWho(user.email ?? 'admin')
+    setPhase('admin')
+    loadEboard()
+    loadResources()
   }
 
-  async function handleLogin() {
-    setLoginError('')
-    setLoggingIn(true)
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) {
-      setLoginError(error.message)
-    } else {
-      setUser(data.user)
-      setEmail('')
-      setPassword('')
-    }
-    setLoggingIn(false)
+  async function signIn() {
+    setLoginErr('')
+    if (!email || !pass) { setLoginErr('enter email and password.'); return }
+    setLoginBusy(true)
+    const { error } = await supabase.auth.signInWithPassword({ email, password: pass })
+    setLoginBusy(false)
+    if (error) { setLoginErr(error.message); return }
+    init()
   }
-
-  async function handleSetPassword(e: React.FormEvent) {
-    e.preventDefault()
-    setPasswordError('')
-    if (newPassword.length < 8) {
-      setPasswordError('Use at least 8 characters.')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError('The passwords don’t match.')
-      return
-    }
-    setSavingPassword(true)
-    const { error } = await supabase.auth.updateUser({ password: newPassword })
-    if (error) {
-      setPasswordError(error.message)
-    } else {
-      setNeedsPassword(false)
-      setNewPassword('')
-      setConfirmPassword('')
-    }
-    setSavingPassword(false)
-  }
-
-  async function handleLogout() {
+  async function signOut() {
     await supabase.auth.signOut()
-    setUser(null)
+    setPhase('login')
   }
 
-  function resetForm() {
-    setName('')
-    setRole('')
-    setFact('')
-    setBio('')
-    setPhoto(null)
-    setPhotoInputKey((k) => k + 1)
-    setEditing(null)
+  /* ---------- eboard ---------- */
+  async function loadEboard() {
+    setEbLoading(true); setEbListErr('')
+    const { data, error } = await supabase.from('eboard').select('*').order('created_at', { ascending: true })
+    setEbLoading(false)
+    if (error) { setEbListErr(error.message); return }
+    setMembers((data ?? []) as Member[])
+  }
+  async function addMember() {
+    setEbErr('')
+    const name = ebName.trim(), role = ebRole.trim()
+    if (!name || !role) { setEbErr('name and role are required.'); return }
+    setEbBusy(true)
+    try {
+      let photo_path: string | null = null
+      const file = ebPhotoRef.current?.files?.[0]
+      if (file) {
+        const path = `${crypto.randomUUID()}-${file.name}`
+        const up = await supabase.storage.from(EBOARD_BUCKET).upload(path, file)
+        if (up.error) throw up.error
+        photo_path = up.data.path
+      }
+      const { error } = await supabase.from('eboard').insert({ name, role, fact: ebFact.trim(), bio: ebBio.trim(), photo_path })
+      if (error) throw error
+      setEbName(''); setEbRole(''); setEbFact(''); setEbBio('')
+      if (ebPhotoRef.current) ebPhotoRef.current.value = ''
+      setEbOpen(false)
+      loadEboard()
+    } catch (e: any) { setEbErr(e.message) }
+    setEbBusy(false)
+  }
+  async function deleteMember(id: string, name: string) {
+    if (!confirm(`Delete ${name}?`)) return
+    const { error } = await supabase.from('eboard').delete().eq('id', id)
+    if (error) { alert(error.message); return }
+    loadEboard()
   }
 
-  function startEditing(m: EboardMember) {
-    setEboardError('')
-    setName(m.name)
-    setRole(m.role)
-    setFact(m.fact)
-    setBio(m.bio ?? '')
-    setPhoto(null)
-    setPhotoInputKey((k) => k + 1)
-    setEditing(m)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+  /* ---------- resources / camera_roll ---------- */
+  async function loadResources() {
+    setRsLoading(true); setRsListErr('')
+    const { data, error } = await supabase.from('resources').select('*').order('created_at', { ascending: false })
+    setRsLoading(false)
+    if (error) { setRsListErr(error.message); return }
+    setPhotos((data ?? []) as Resource[])
+  }
+  async function uploadResource() {
+    setRsErr('')
+    const file = rsFileRef.current?.files?.[0]
+    const title = rsTitle.trim()
+    if (!file) { setRsErr('choose a photo first.'); return }
+    if (!title) { setRsErr('give it a title.'); return }
+    setRsBusy(true)
+    try {
+      const path = `${crypto.randomUUID()}-${file.name}`
+      const up = await supabase.storage.from(PHOTO_BUCKET).upload(path, file)
+      if (up.error) throw up.error
+      // store the storage path in resources.url, resolved to a public URL on read
+      const { error } = await supabase.from('resources').insert({ title, category: rsCat.trim(), description: rsDesc.trim(), url: up.data.path })
+      if (error) throw error
+      setRsTitle(''); setRsCat(''); setRsDesc('')
+      if (rsFileRef.current) rsFileRef.current.value = ''
+      loadResources()
+    } catch (e: any) { setRsErr(e.message) }
+    setRsBusy(false)
+  }
+  async function deleteResource(id: string, title: string | null) {
+    if (!confirm(`Delete ${title || 'this photo'}?`)) return
+    const { error } = await supabase.from('resources').delete().eq('id', id)
+    if (error) { alert(error.message); return }
+    loadResources()
   }
 
-  function choosePhoto(file: File | null) {
-    setEboardError('')
-    const problem = file && validatePhoto(file)
-    if (problem) {
-      setEboardError(problem)
-      setPhotoInputKey((k) => k + 1)
-      return
-    }
-    setPhoto(file)
-  }
+  /* ============================ render ============================ */
 
-  async function handleSave() {
-    setEboardError('')
-    if (!name || !role || !fact) {
-      setEboardError('Fill in the name, role, and fun fact.')
-      return
-    }
-    if (bio.length > MAX_BIO) {
-      setEboardError(`Keep the description under ${MAX_BIO} characters.`)
-      return
-    }
-    setSaving(true)
-
-    // Save the text first: replacePhoto() needs the member's id,
-    // which a new member only gets once it's inserted.
-    // .select() returns the saved row, so a write blocked by row-level
-    // security (which changes nothing, with no error) can be caught.
-    const fields = { name, role, fact, bio: bio || null }
-    const { data, error } = editing
-      ? await supabase.from('eboard').update(fields).eq('id', editing.id).select('id')
-      : await supabase.from('eboard').insert(fields).select('id')
-    if (error || !data?.length) {
-      setEboardError(`Couldn't save the member: ${error?.message ?? "Supabase didn't allow it."}`)
-      setSaving(false)
-      return
-    }
-
-    const savedName = name
-    const photoResult = photo ? await replacePhoto(data[0].id, editing?.photo_path ?? null, photo) : {}
-    resetForm()
-    await loadEboard()
-    if (photoResult.error) {
-      setEboardError(`Saved ${savedName}, but the photo didn't upload: ${photoResult.error} Click edit to try again.`)
-    }
-    setSaving(false)
-  }
-
-  async function handleDelete(m: EboardMember) {
-    if (!window.confirm(`Delete ${m.name} from the board?`)) return
-    setEboardError('')
-    const { error } = await deleteMember(m.id, m.photo_path)
-    if (error) {
-      setEboardError(`Couldn't delete the member: ${error}`)
-      return
-    }
-    if (editing?.id === m.id) resetForm()
-    await loadEboard()
-  }
-
-  if (checking) {
-    return <main className="admin-wrap"><p>Loading…</p></main>
-  }
-
-  // LOGGED OUT — login form
-  if (!user) {
+  if (phase === 'checking') {
     return (
-      <main className="admin-wrap">
-        <h1>Admin Login</h1>
-        <div className="field">
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <button className="btn-solid" onClick={handleLogin} disabled={loggingIn}>
-            {loggingIn ? 'Signing in…' : 'Sign in'}
-          </button>
-        </div>
-        {loginError && <p className="err">{loginError}</p>}
-        <Link href="/" className="back-link">← Back to site</Link>
-      </main>
-    )
-  }
-
-  // ARRIVED FROM INVITE — choose a password before anything else
-  if (needsPassword) {
-    return (
-      <main className="admin-wrap">
-        <h1>Create your password</h1>
-        <p style={{ marginBottom: '1.5rem' }}>
-          Welcome, <strong>{user.email}</strong>. Choose a password you&apos;ll use to sign in to the admin panel.
-        </p>
-        <form className="field" onSubmit={handleSetPassword}>
-          <input
-            type="password"
-            placeholder="New password (at least 8 characters)"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-          />
-          <input
-            type="password"
-            placeholder="Confirm password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-          />
-          <button type="submit" className="btn-solid" disabled={savingPassword}>
-            {savingPassword ? 'Saving…' : 'Save password'}
-          </button>
-        </form>
-        {passwordError && <p className="err">{passwordError}</p>}
-      </main>
-    )
-  }
-
-  // LOGGED IN — eboard management
-  return (
-    <main className="admin-wrap">
-      <h1>Eboard Admin</h1>
-      <p style={{ marginBottom: '1.5rem' }}>
-        Signed in as <strong>{user.email}</strong>{' '}
-        <button className="btn-ghost" onClick={handleLogout} style={{ marginLeft: '0.5rem' }}>
-          Sign out
-        </button>
-      </p>
-
-      {editing && <h2 className="admin-subhead">Editing {editing.name}</h2>}
-      <div className="field">
-        <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input placeholder="Role (e.g. President)" value={role} onChange={(e) => setRole(e.target.value)} />
-        <textarea
-          placeholder="Description (optional): major, year, what they do on the board"
-          value={bio}
-          maxLength={MAX_BIO}
-          onChange={(e) => setBio(e.target.value)}
-          rows={4}
-        />
-        <span className="char-count">{bio.length}/{MAX_BIO}</span>
-        <textarea placeholder="Fun fact" value={fact} onChange={(e) => setFact(e.target.value)} rows={3} />
-        <label className="photo-pick">
-          <span>
-            {editing?.photo_path ? 'Replace photo (optional)' : 'Photo (optional, JPG/PNG/WebP, under 5 MB)'}
-          </span>
-          <input
-            key={photoInputKey}
-            type="file"
-            accept={PHOTO_ACCEPT}
-            onChange={(e) => choosePhoto(e.target.files?.[0] ?? null)}
-          />
-        </label>
-        <button className="btn-solid" onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving…' : editing ? 'Save changes' : 'Add member'}
-        </button>
-        {editing && (
-          <button className="btn-ghost" onClick={resetForm} disabled={saving}>Cancel editing</button>
-        )}
+      <div className="gwc-admin">
+        <main className="monitor"><div className="window"><div className="content"><div className="hint" style={{ padding: 20, textAlign: 'center' }}>loading…</div></div></div></main>
       </div>
-      {eboardError && <p className="err">{eboardError}</p>}
+    )
+  }
 
-      <div className="admin-list">
-        {eboard.map((m) => {
-          const url = photoUrl(m.photo_path)
-          return (
-            <div className="admin-row" key={m.id}>
-              <span className="admin-member">
-                {url && <Image className="admin-thumb" src={url} alt="" width={36} height={36} />}
-                <span><strong>{m.name}</strong> — {m.role}</span>
-              </span>
-              <span>
-                <button className="del edit" onClick={() => startEditing(m)}>edit</button>
-                <button className="del" onClick={() => handleDelete(m)}>delete</button>
-              </span>
+  if (phase === 'login') {
+    return (
+      <div className="gwc-admin">
+        <main className="monitor">
+          <div className="window">
+            <div className="titlebar"><TbLock color="#555" size={16} /><span style={{ fontSize: 15 }}>login.exe</span><div className="dots"><span className="dot y" /><span className="dot r" /></div></div>
+            <div className="content">
+              <div className="center" style={{ padding: '16px 0' }}>
+                <div style={{ fontSize: 17, marginBottom: 14 }}>gwc_admin</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 9, textAlign: 'left' }}>
+                  <input className="field" type="email" placeholder="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <input className="field" type="password" placeholder="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') signIn() }} />
+                  {loginErr && <div className="err">{loginErr}</div>}
+                  <button className="pxbtn pink" disabled={loginBusy} onClick={signIn}>{loginBusy ? 'signing in…' : 'sign in'}</button>
+                </div>
+                <div className="hint" style={{ marginTop: 12 }}>accounts are created in supabase; there is no public sign-up.</div>
+              </div>
             </div>
-          )
-        })}
+          </div>
+        </main>
       </div>
+    )
+  }
 
-      <Link href="/" className="back-link">← View the site</Link>
-    </main>
+  if (phase === 'denied') {
+    return (
+      <div className="gwc-admin">
+        <main className="monitor">
+          <div className="window">
+            <div className="titlebar"><TbBan color="#555" size={16} /><span style={{ fontSize: 15 }}>access_denied</span><div className="dots"><span className="dot y" /><span className="dot r" /></div></div>
+            <div className="content">
+              <div className="center" style={{ padding: '16px 0' }}>
+                <TbBan size={34} color="#df5f3b" />
+                <div style={{ fontSize: 15, margin: '10px 0' }}>you&apos;re signed in, but not on the admins list.</div>
+                <div className="hint" style={{ marginBottom: 12 }}>ask a board admin to add your user_id to the admins table.</div>
+                <button className="pxbtn" onClick={signOut}>sign out</button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  // phase === 'admin'
+  return (
+    <div className="gwc-admin">
+      <main className="monitor">
+        <div className="window">
+          <div className="titlebar">
+            <TbFolder color="#b88a1e" size={17} /><span style={{ fontSize: 15 }}>gwc_admin</span>
+            <div className="dots"><span className="dot y" /><span className="dot r" /></div>
+          </div>
+          <div className="toolbar">
+            <span className="pxbtn" style={{ padding: '3px 9px', fontSize: 13 }}><TbArrowLeft size={13} /></span>
+            <span style={{ fontSize: 13, color: '#555' }}>Address</span>
+            <div className="addr">my_documents / gwc / admin</div>
+          </div>
+
+          <div className="body">
+            <nav className="sidebar">
+              <button className={`navf ${tab === 'home' ? 'on' : ''}`} onClick={() => setTab('home')}><TbHome color="#2b3a5c" size={16} />home</button>
+              <button className={`navf ${tab === 'eboard' ? 'on' : ''}`} onClick={() => setTab('eboard')}><TbFolder color="#b88a1e" size={16} />eboard</button>
+              <button className={`navf ${tab === 'roll' ? 'on' : ''}`} onClick={() => setTab('roll')}><TbCamera color="#d9589a" size={16} />camera_roll</button>
+              <button className="navf disabled" title="no table yet" disabled><TbFolder color="#b88a1e" size={16} />events</button>
+              <button className="navf disabled" title="no table yet" disabled><TbFolder color="#b88a1e" size={16} />blog</button>
+              <div className="signin">signed in as<br />{who}<br /><a onClick={signOut}>sign out</a></div>
+            </nav>
+
+            <div className="content">
+              {/* HOME */}
+              {tab === 'home' && (
+                <section>
+                  <div className="hint" style={{ marginBottom: 12 }}>double-click to open.</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(92px,1fr))', gap: 8 }}>
+                    <div className="gitem" onClick={() => setTab('eboard')}><TbFolder size={30} color="#e3b94a" /><span>eboard</span></div>
+                    <div className="gitem" onClick={() => setTab('roll')}><TbCamera size={30} color="#d9589a" /><span>camera_roll</span></div>
+                    <div className="gitem locked"><TbFolder size={30} color="#e3b94a" /><span>events</span></div>
+                    <div className="gitem locked"><TbFolder size={30} color="#e3b94a" /><span>blog</span></div>
+                  </div>
+                </section>
+              )}
+
+              {/* EBOARD */}
+              {tab === 'eboard' && (
+                <section>
+                  <div className="sect-head">
+                    <span className="sect-title">eboard /</span>
+                    <button className="pxbtn pink" onClick={() => setEbOpen((v) => !v)}><TbPlus size={13} style={{ verticalAlign: -1 }} /> new</button>
+                  </div>
+                  {ebOpen && (
+                    <div className="addform">
+                      <input className="field" placeholder="name" value={ebName} onChange={(e) => setEbName(e.target.value)} />
+                      <input className="field" placeholder="role" value={ebRole} onChange={(e) => setEbRole(e.target.value)} />
+                      <input className="field" placeholder="fun fact" value={ebFact} onChange={(e) => setEbFact(e.target.value)} />
+                      <textarea className="field" placeholder="bio (optional)" value={ebBio} onChange={(e) => setEbBio(e.target.value)} />
+                      <label className="hint">photo (optional) <input ref={ebPhotoRef} type="file" accept="image/*" /></label>
+                      {ebErr && <div className="err">{ebErr}</div>}
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button className="pxbtn pink" disabled={ebBusy} onClick={addMember}>{ebBusy ? 'saving…' : 'save'}</button>
+                        <button className="pxbtn" onClick={() => { setEbOpen(false); setEbErr('') }}>cancel</button>
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {ebLoading && <div className="hint">loading…</div>}
+                    {!ebLoading && ebListErr && <div className="err">{ebListErr}</div>}
+                    {!ebLoading && !ebListErr && members.length === 0 && <div className="hint">No members yet.</div>}
+                    {!ebLoading && !ebListErr && members.map((m) => {
+                      const url = publicUrl(EBOARD_BUCKET, m.photo_path)
+                      return (
+                        <div className="row" key={m.id}>
+                          <div className="avatar">{url ? <img src={url} alt="" /> : initials(m.name)}</div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 14 }}>{m.name}</div>
+                            <div className="hint">{m.role}</div>
+                          </div>
+                          <TbTrash title="delete" color="#df5f3b" style={{ cursor: 'pointer' }} onClick={() => deleteMember(m.id, m.name)} />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* CAMERA ROLL */}
+              {tab === 'roll' && (
+                <section>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                    <TbCamera color="#d9589a" size={19} /><span className="sect-title">camera_roll /</span>
+                  </div>
+                  <div className="addform">
+                    <label className="hint">photo <input ref={rsFileRef} type="file" accept="image/*" /></label>
+                    <input className="field" placeholder="title" value={rsTitle} onChange={(e) => setRsTitle(e.target.value)} />
+                    <input className="field" placeholder="category / album (optional)" value={rsCat} onChange={(e) => setRsCat(e.target.value)} />
+                    <textarea className="field" placeholder="description (optional)" value={rsDesc} onChange={(e) => setRsDesc(e.target.value)} />
+                    {rsErr && <div className="err">{rsErr}</div>}
+                    <button className="pxbtn pink" disabled={rsBusy} onClick={uploadResource}><TbUpload size={13} style={{ verticalAlign: -1 }} /> {rsBusy ? 'uploading…' : 'upload'}</button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(78px,1fr))', gap: 8 }}>
+                    {rsLoading && <div className="hint">loading…</div>}
+                    {!rsLoading && rsListErr && <div className="err">{rsListErr}</div>}
+                    {!rsLoading && !rsListErr && photos.length === 0 && <div className="hint">No photos yet.</div>}
+                    {!rsLoading && !rsListErr && photos.map((r) => {
+                      const url = publicUrl(PHOTO_BUCKET, r.url)
+                      return (
+                        <div className="thumb" key={r.id}>
+                          {url && <img src={url} alt={r.title || ''} />}
+                          <span className="del" title="delete" onClick={() => deleteResource(r.id, r.title)}>✕</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="taskbar">
+          <span className="pxbtn" style={{ borderColor: '#2f7d44', color: '#2f7d44', display: 'inline-flex', alignItems: 'center', gap: 6 }}><TbGridDots size={14} />Start</span>
+          <span className="pxbtn" style={{ background: '#cfccc4', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><TbFolder color="#b88a1e" size={14} />gwc_admin</span>
+          <span className="clock"><TbWifi size={14} />{clock}</span>
+        </div>
+      </main>
+    </div>
   )
 }
