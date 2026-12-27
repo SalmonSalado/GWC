@@ -9,6 +9,7 @@ export type AppId =
   | 'computer'
   | 'recycle'
   | 'camera'
+  | 'events'
 
 export type FolderId = 'documents' | 'gwc' | 'people'
 
@@ -23,6 +24,7 @@ export const ROUTES = {
   computer: { app: 'computer' },
   'recycle-bin': { app: 'recycle' },
   'camera-roll': { app: 'camera' },
+  events: { app: 'events' },
 } satisfies Record<string, Route>
 
 export type Slug = keyof typeof ROUTES
@@ -57,6 +59,7 @@ export const APP_TITLES: Record<Exclude<AppId, 'explorer'>, string> = {
   computer: 'my_computer',
   recycle: 'recycle_bin',
   camera: 'camera_roll',
+  events: 'events',
 }
 
 export function titleFor(route: Route): string {
@@ -74,4 +77,5 @@ export const PAGE_TITLES: Record<Slug, string> = {
   computer: 'Chapter info',
   'recycle-bin': 'Recycle bin',
   'camera-roll': 'Camera roll',
+  events: 'Events',
 }

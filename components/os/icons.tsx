@@ -91,6 +91,18 @@ export function CameraIcon(props: IconProps) {
   )
 }
 
+export function CalendarIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 6h24v22H4z" fill="#fbfbf8" stroke="#2b2b2b" />
+      <path d="M4 6h24v6H4z" fill="#1aa5a0" stroke="#2b2b2b" />
+      <path d="M9 3h3v6H9zM20 3h3v6h-3z" fill="#d9d9d4" stroke="#2b2b2b" />
+      <path d="M8 15h3v3H8zM14 15h3v3h-3zM20 15h3v3h-3zM8 21h3v3H8zM20 21h3v3h-3z" fill="#c9c9c4" />
+      <path d="M14 21h3v3h-3z" fill="#f08bab" />
+    </Svg>
+  )
+}
+
 const PERSON_COLORS = [
   { bg: '#fde4ec', shirt: '#f08bab' },
   { bg: '#d8f1ef', shirt: '#1aa5a0' },

@@ -6,7 +6,7 @@ import IconButton from './IconButton'
 import Taskbar from './Taskbar'
 import Window from './Window'
 import {
-  CameraIcon, ComputerIcon, FolderIcon, JoinIcon, RecycleIcon, TextFileIcon,
+  CalendarIcon, CameraIcon, ComputerIcon, FolderIcon, JoinIcon, RecycleIcon, TextFileIcon,
 } from './icons'
 import { activeWindow, useWindowManager, type WindowState } from './useWindowManager'
 import { PAGE_TITLES, routeFromPath, slugFor, titleFor, type AppId, type Route } from './routes'
@@ -16,6 +16,7 @@ import JoinApp from '../apps/JoinApp'
 import ComputerApp from '../apps/ComputerApp'
 import RecycleApp from '../apps/RecycleApp'
 import CameraApp from '../apps/CameraApp'
+import EventsApp from '../apps/EventsApp'
 import { EboardProvider } from '@/lib/eboard'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 
@@ -27,6 +28,7 @@ const SIZES: Record<AppId, { w: string; h: string }> = {
   computer: { w: 'min(500px, 90%)', h: 'min(340px, 78%)' },
   recycle: { w: 'min(440px, 90%)', h: 'min(300px, 78%)' },
   camera: { w: 'min(620px, 90%)', h: 'min(440px, 78%)' },
+  events: { w: 'min(520px, 90%)', h: 'min(440px, 78%)' },
 }
 
 function iconFor(app: AppId, size: number) {
@@ -37,6 +39,7 @@ function iconFor(app: AppId, size: number) {
     case 'computer': return <ComputerIcon size={size} />
     case 'recycle': return <RecycleIcon size={size} />
     case 'camera': return <CameraIcon size={size} />
+    case 'events': return <CalendarIcon size={size} />
   }
 }
 
@@ -44,6 +47,7 @@ const DESKTOP_ICONS: { key: string; label: string; route: Route; app: AppId }[] 
   { key: 'documents', label: 'my_documents', route: { app: 'explorer', folder: 'documents' }, app: 'explorer' },
   { key: 'computer', label: 'my_computer', route: { app: 'computer' }, app: 'computer' },
   { key: 'recycle', label: 'recycle_bin', route: { app: 'recycle' }, app: 'recycle' },
+  { key: 'events', label: 'events', route: { app: 'events' }, app: 'events' },
   { key: 'join', label: 'join_us', route: { app: 'join' }, app: 'join' },
 ]
 
@@ -103,6 +107,7 @@ export default function Desktop({ initialRoute, onLock, registerOpener }: Props)
       case 'computer': return <ComputerApp />
       case 'recycle': return <RecycleApp />
       case 'camera': return <CameraApp tapToOpen={tapToOpen} />
+      case 'events': return <EventsApp />
     }
   }
 

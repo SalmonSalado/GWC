@@ -69,6 +69,14 @@
 .fileList li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; }
 .fileList li + li { border-top: 1px solid #e0e0e0; }
 
+/* Events */
+.event { margin-top: 12px; padding: 12px 14px; background: #fdfdfb; border: 2px solid #b4b4b4; overflow-wrap: anywhere; }
+.event h4 { margin: 0 0 4px; }
+.event p + p { margin-top: 4px; }
+.eventWhen { font-weight: 700; color: var(--teal-deep); }
+.eventText { white-space: pre-line; }
+.pastEvents { margin-top: 26px; }
+
 /* Camera roll */
 .photos {
   display: grid;

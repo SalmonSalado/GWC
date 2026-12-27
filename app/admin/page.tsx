@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import {
   TbFolder, TbHome, TbCamera, TbPlus, TbTrash, TbPencil,
-  TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft,
+  TbCalendar, TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft,
 } from 'react-icons/tb'
+import EventsPanel from './EventsPanel'
+import FormField from './FormField'
 import { authLink, supabase } from '@/lib/supabase'
 import type { EboardMember } from '@/lib/eboard'
 import { deleteMember, photoUrl, replacePhoto, validatePhoto } from '@/lib/eboardPhotos'
@@ -19,16 +21,6 @@ const MIN_PASSWORD = 8
 
 function initials(name: string | null) {
   return (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase()
-}
-
-// A form input with its description above it
-function FormField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-      {label}
-      {children}
-    </label>
-  )
 }
 
 export default function AdminPage() {
@@ -50,7 +42,7 @@ export default function AdminPage() {
   const [passBusy, setPassBusy] = useState(false)
 
   // tabs
-  const [tab, setTab] = useState<'home' | 'eboard' | 'roll'>('home')
+  const [tab, setTab] = useState<'home' | 'eboard' | 'roll' | 'events'>('home')
 
   // eboard
   const [members, setMembers] = useState<EboardMember[]>([])
@@ -363,7 +355,7 @@ export default function AdminPage() {
               <button className={`navf ${tab === 'home' ? 'on' : ''}`} onClick={() => setTab('home')}><TbHome color="#2b3a5c" size={16} />home</button>
               <button className={`navf ${tab === 'eboard' ? 'on' : ''}`} onClick={() => setTab('eboard')}><TbFolder color="#b88a1e" size={16} />eboard</button>
               <button className={`navf ${tab === 'roll' ? 'on' : ''}`} onClick={() => setTab('roll')}><TbCamera color="#d9589a" size={16} />camera_roll</button>
-              <button className="navf disabled" title="no table yet" disabled><TbFolder color="#b88a1e" size={16} />events</button>
+              <button className={`navf ${tab === 'events' ? 'on' : ''}`} onClick={() => setTab('events')}><TbCalendar color="#0f7f7a" size={16} />events</button>
               <button className="navf disabled" title="no table yet" disabled><TbFolder color="#b88a1e" size={16} />blog</button>
               <div className="signin">signed in as<br />{who}<br /><a onClick={signOut}>sign out</a></div>
             </nav>
@@ -372,11 +364,11 @@ export default function AdminPage() {
               {/* HOME */}
               {tab === 'home' && (
                 <section>
-                  <div className="hint" style={{ marginBottom: 12 }}>double-click to open.</div>
+                  <div className="hint" style={{ marginBottom: 12 }}>click to open.</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(92px,1fr))', gap: 8 }}>
                     <div className="gitem" onClick={() => setTab('eboard')}><TbFolder size={30} color="#e3b94a" /><span>eboard</span></div>
                     <div className="gitem" onClick={() => setTab('roll')}><TbCamera size={30} color="#d9589a" /><span>camera_roll</span></div>
-                    <div className="gitem locked"><TbFolder size={30} color="#e3b94a" /><span>events</span></div>
+                    <div className="gitem" onClick={() => setTab('events')}><TbCalendar size={30} color="#0f7f7a" /><span>events</span></div>
                     <div className="gitem locked"><TbFolder size={30} color="#e3b94a" /><span>blog</span></div>
                   </div>
                 </section>
@@ -438,6 +430,8 @@ export default function AdminPage() {
                 </section>
               )}
 
+              {tab === 'events' && <EventsPanel />}
+
               {/* CAMERA ROLL */}
               {tab === 'roll' && (
                 <section>
@@ -449,8 +443,8 @@ export default function AdminPage() {
                       photo (required): JPG, PNG or WebP, up to 5 MB{' '}
                       <input ref={rsFileRef} type="file" accept={PHOTO_ACCEPT} />
                     </label>
-                    <FormField label="title (required)">
-                      <input className="field" value={rsTitle} onChange={(e) => setRsTitle(e.target.value)} />
+                    <FormField label="title (required), up to 120 characters">
+                      <input className="field" maxLength={120} value={rsTitle} onChange={(e) => setRsTitle(e.target.value)} />
                     </FormField>
                     <FormField label="album (required): pick one or type a new name, like Fall Kickoff">
                       <input className="field" list="album-names" value={rsAlbum} onChange={(e) => setRsAlbum(e.target.value)} />
@@ -458,8 +452,8 @@ export default function AdminPage() {
                     <datalist id="album-names">
                       {albums.map((album) => <option key={album.name} value={album.name} />)}
                     </datalist>
-                    <FormField label="description (optional)">
-                      <textarea className="field" value={rsDesc} onChange={(e) => setRsDesc(e.target.value)} />
+                    <FormField label="description (optional), up to 300 characters">
+                      <textarea className="field" maxLength={300} value={rsDesc} onChange={(e) => setRsDesc(e.target.value)} />
                     </FormField>
                     {rsErr && <div className="err">{rsErr}</div>}
                     <button className="pxbtn pink" disabled={rsBusy} onClick={saveResource}><TbUpload size={13} /> {rsBusy ? 'uploading…' : 'upload'}</button>

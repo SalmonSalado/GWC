@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import styles from './Taskbar.module.css'
 import {
-  CameraIcon, FolderIcon, JoinIcon, LockIcon, PersonIcon, TextFileIcon,
+  CalendarIcon, CameraIcon, FolderIcon, JoinIcon, LockIcon, PersonIcon, TextFileIcon,
 } from './icons'
 import type { Route } from './routes'
 
@@ -17,6 +17,7 @@ type Props = {
 const ITEMS: { label: string; route: Route; icon: React.ReactNode }[] = [
   { label: 'About us', route: { app: 'about' }, icon: <TextFileIcon size={22} /> },
   { label: 'Meet the board', route: { app: 'explorer', folder: 'people' }, icon: <PersonIcon size={22} /> },
+  { label: 'Events', route: { app: 'events' }, icon: <CalendarIcon size={22} /> },
   { label: 'Join us', route: { app: 'join' }, icon: <JoinIcon size={22} /> },
   { label: 'Camera roll', route: { app: 'camera' }, icon: <CameraIcon size={22} /> },
   { label: 'All documents', route: { app: 'explorer', folder: 'documents' }, icon: <FolderIcon size={22} /> },
