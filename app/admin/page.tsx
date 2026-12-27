@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import {
   TbFolder, TbHome, TbCamera, TbPlus, TbTrash, TbPencil,
-  TbCalendar, TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft,
+  TbCalendar, TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft, TbArrowUp, TbArrowDown,
 } from 'react-icons/tb'
 import EventsPanel from './EventsPanel'
 import FormField from './FormField'
 import { authLink, supabase } from '@/lib/supabase'
-import type { EboardMember } from '@/lib/eboard'
+import { saveMemberOrder, type EboardMember } from '@/lib/eboard'
 import { deleteMember, photoUrl, replacePhoto, validatePhoto } from '@/lib/eboardPhotos'
 import {
   deletePhoto, galleryUrl, groupByAlbum, loadPhotos, matchAlbumName, uploadPhoto, type GalleryPhoto,
@@ -57,6 +57,9 @@ export default function AdminPage() {
   const [ebBio, setEbBio] = useState('')
   const [ebErr, setEbErr] = useState('')
   const [ebBusy, setEbBusy] = useState(false)
+  // true while a new member order is saving
+  const [moving, setMoving] = useState(false)
+  const [moveErr, setMoveErr] = useState('')
   const ebPhotoRef = useRef<HTMLInputElement>(null)
 
   // camera_roll (saved in the resources table)
@@ -123,7 +126,11 @@ export default function AdminPage() {
   /* ---------- eboard ---------- */
   async function loadEboard() {
     setEbLoading(true); setEbListErr('')
-    const { data, error } = await supabase.from('eboard').select('*').order('created_at', { ascending: true })
+    const { data, error } = await supabase
+      .from('eboard')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true })
     setEbLoading(false)
     if (error) { setEbListErr(error.message); return }
     setMembers((data ?? []) as EboardMember[])
@@ -194,6 +201,25 @@ export default function AdminPage() {
     if (error) { alert(error); return }
     if (editing?.id === member.id) closeForm()
     loadEboard()
+  }
+
+  // Move a member from one place in the list to another, then save the order
+  async function moveMember(from: number, to: number) {
+    const reordered = [...members]
+    const [member] = reordered.splice(from, 1)
+    reordered.splice(to, 0, member)
+
+    setMoveErr('')
+    setMoving(true)
+    setMembers(reordered)
+    const result = await saveMemberOrder(reordered)
+    if (result.members) {
+      setMembers(result.members)
+    } else {
+      setMoveErr(`couldn't save the order: ${result.error}`)
+      await loadEboard() // show the order that was really saved
+    }
+    setMoving(false)
   }
 
   /* ---------- camera_roll ---------- */
@@ -403,26 +429,31 @@ export default function AdminPage() {
                       </label>
                       {ebErr && <div className="err">{ebErr}</div>}
                       <div style={{ display: 'flex', gap: 8 }}>
-                        <button className="pxbtn pink" disabled={ebBusy} onClick={saveMember}>{ebBusy ? 'saving…' : editing ? 'save changes' : 'add member'}</button>
+                        <button className="pxbtn pink" disabled={ebBusy || moving} onClick={saveMember}>{ebBusy ? 'saving…' : editing ? 'save changes' : 'add member'}</button>
                         <button className="pxbtn" disabled={ebBusy} onClick={closeForm}>cancel</button>
                       </div>
                     </div>
                   )}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {moveErr && <div className="err">{moveErr}</div>}
                     {ebLoading && <div className="hint">loading…</div>}
                     {!ebLoading && ebListErr && <div className="err">{ebListErr}</div>}
                     {!ebLoading && !ebListErr && members.length === 0 && <div className="hint">No members yet.</div>}
-                    {!ebLoading && !ebListErr && members.map((m) => {
+                    {!ebLoading && !ebListErr && members.map((m, index) => {
                       const url = photoUrl(m.photo_path)
                       return (
-                        <div className="row" key={m.id}>
+                        <div className="row member-row" key={m.id}>
                           <div className="avatar">{url ? <Image src={url} alt="" width={34} height={34} /> : initials(m.name)}</div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                             <div style={{ fontSize: 14 }}>{m.name}</div>
                             <div className="hint">{m.role}</div>
                           </div>
-                          <button className="pxbtn" disabled={ebBusy} onClick={() => openEditForm(m)}><TbPencil size={13} /> edit</button>
-                          <button className="pxbtn" disabled={ebBusy} onClick={() => removeMember(m)}><TbTrash size={13} color="#df5f3b" /> delete</button>
+                          <div className="member-buttons">
+                            <button className="pxbtn" aria-label={`Move ${m.name} up`} disabled={ebBusy || moving || index === 0} onClick={() => moveMember(index, index - 1)}><TbArrowUp size={13} /></button>
+                            <button className="pxbtn" aria-label={`Move ${m.name} down`} disabled={ebBusy || moving || index === members.length - 1} onClick={() => moveMember(index, index + 1)}><TbArrowDown size={13} /></button>
+                            <button className="pxbtn" disabled={ebBusy || moving} onClick={() => openEditForm(m)}><TbPencil size={13} /> edit</button>
+                            <button className="pxbtn" disabled={ebBusy || moving} onClick={() => removeMember(m)}><TbTrash size={13} color="#df5f3b" /> delete</button>
+                          </div>
                         </div>
                       )
                     })}

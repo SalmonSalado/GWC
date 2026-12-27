@@ -11,7 +11,36 @@ export type EboardMember = {
   bio: string | null
   // file name inside the eboard-photos storage bucket
   photo_path: string | null
+  // place in the list, from 1. New members have none, so they show last
+  sort_order: number | null
   created_at: string
+}
+
+/**
+ * Number the members 1, 2, 3... in the order given, and save the numbers that changed.
+ * Returns the members with their new numbers.
+ */
+export async function saveMemberOrder(
+  members: EboardMember[]
+): Promise<{ members?: EboardMember[]; error?: string }> {
+  const numbered: EboardMember[] = []
+  for (const [index, member] of members.entries()) {
+    const sortOrder = index + 1
+    if (member.sort_order !== sortOrder) {
+      // .select() returns the saved row. No rows means Supabase blocked the change.
+      const { data, error } = await supabase
+        .from('eboard')
+        .update({ sort_order: sortOrder })
+        .eq('id', member.id)
+        .select('id')
+      if (error) return { error: error.message }
+      if (data.length === 0) {
+        return { error: `${member.name} was deleted, or you don't have permission.` }
+      }
+    }
+    numbered.push({ ...member, sort_order: sortOrder })
+  }
+  return { members: numbered }
 }
 
 type EboardState = {
@@ -34,6 +63,7 @@ export function EboardProvider({ children }: { children: React.ReactNode }) {
     supabase
       .from('eboard')
       .select('*')
+      .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true })
       .then(({ data, error }) => {
         if (cancelled) return
