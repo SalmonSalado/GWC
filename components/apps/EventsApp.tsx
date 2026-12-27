@@ -1,11 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 import styles from './Apps.module.css'
 import explorer from './Explorer.module.css'
 import ExternalButton from './ExternalButton'
 import { CalendarIcon } from '../os/icons'
 import { formatEventDate, loadEvents, splitEvents, type ChapterEvent } from '@/lib/events'
+import { galleryUrl } from '@/lib/gallery'
 
 export default function EventsApp() {
   const [events, setEvents] = useState<ChapterEvent[]>([])
@@ -77,6 +79,15 @@ function EventCard({ event, showLink = false }: { event: ChapterEvent; showLink?
       <p className={styles.eventWhen}>{formatEventDate(event.starts_at)}</p>
       {event.location && <p>{event.location}</p>}
       {event.description && <p className={styles.eventText}>{event.description}</p>}
+      {event.photo_path && (
+        <Image
+          className={styles.eventPhoto}
+          src={galleryUrl(event.photo_path)}
+          alt={`Photo for ${event.title}`}
+          width={600}
+          height={600}
+        />
+      )}
       {showLink && event.link && (
         <div className={styles.actions}>
           <ExternalButton href={event.link} missing="" primary>Sign up</ExternalButton>

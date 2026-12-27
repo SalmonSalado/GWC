@@ -1,16 +1,22 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import Image from 'next/image'
 import { TbPencil, TbPlus, TbTrash } from 'react-icons/tb'
 import FormField from './FormField'
 import {
-  deleteEvent, formatEventDate, loadEvents, saveEvent, splitEvents, type ChapterEvent,
+  deleteEvent, formatEventDate, loadEvents, removeEventPhoto, replaceEventPhoto, saveEvent, splitEvents,
+  type ChapterEvent,
 } from '@/lib/events'
+import { validatePhoto } from '@/lib/eboardPhotos'
+import { galleryUrl } from '@/lib/gallery'
 
 // These match the limits in the events table
 const MAX_TITLE = 120
 const MAX_LOCATION = 120
 const MAX_DESCRIPTION = 600
+
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp'
 
 // The events section of /admin
 export default function EventsPanel() {
@@ -26,6 +32,8 @@ export default function EventsPanel() {
   const [location, setLocation] = useState('')
   const [description, setDescription] = useState('')
   const [link, setLink] = useState('')
+  const [removePhoto, setRemovePhoto] = useState(false)
+  const photoRef = useRef<HTMLInputElement>(null)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -43,9 +51,15 @@ export default function EventsPanel() {
     start()
   }, [])
 
+  function clearPhotoChoice() {
+    setRemovePhoto(false)
+    if (photoRef.current) photoRef.current.value = ''
+  }
+
   function openNewForm() {
     setEditing(null)
     setTitle(''); setStartsAt(''); setLocation(''); setDescription(''); setLink('')
+    clearPhotoChoice()
     setFormError('')
     setFormOpen(true)
   }
@@ -57,6 +71,7 @@ export default function EventsPanel() {
     setLocation(event.location ?? '')
     setDescription(event.description ?? '')
     setLink(event.link ?? '')
+    clearPhotoChoice()
     setFormError('')
     setFormOpen(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -64,6 +79,7 @@ export default function EventsPanel() {
 
   function closeForm() {
     setEditing(null)
+    clearPhotoChoice()
     setFormError('')
     setFormOpen(false)
   }
@@ -72,25 +88,48 @@ export default function EventsPanel() {
     setFormError('')
     const cleanTitle = title.trim()
     const cleanLink = link.trim()
+    const file = photoRef.current?.files?.[0]
     if (!cleanTitle || !startsAt) { setFormError('title and date are required.'); return }
     if (cleanLink && !/^https?:\/\//.test(cleanLink)) {
       setFormError('the sign-up link must start with https://')
       return
     }
+    const photoProblem = file ? validatePhoto(file) : null
+    if (photoProblem) { setFormError(photoProblem); return }
 
     setSaving(true)
-    const { error } = await saveEvent({
+    // Save the event first, because a new event needs an id before the photo
+    const { event: saved, error } = await saveEvent({
       title: cleanTitle,
       starts_at: startsAt,
       location: location.trim() || null,
       description: description.trim() || null,
       link: cleanLink || null,
     }, editing?.id)
-    setSaving(false)
-    if (error) { setFormError(`couldn't save: ${error}`); return }
+    if (error || !saved) {
+      setFormError(`couldn't save: ${error}`)
+      setSaving(false)
+      return
+    }
 
-    closeForm()
+    let photoError: string | undefined
+    if (file) {
+      const result = await replaceEventPhoto(saved, file)
+      photoError = result.error
+    } else if (removePhoto) {
+      const result = await removeEventPhoto(saved)
+      photoError = result.error
+    }
+    setSaving(false)
     refresh()
+
+    if (photoError) {
+      // Keep the form open on the saved event, so trying again won't add it twice
+      setEditing(saved)
+      setFormError(`saved ${saved.title}, but the photo didn't change: ${photoError} save again to retry.`)
+      return
+    }
+    closeForm()
   }
 
   async function remove(event: ChapterEvent) {
@@ -128,7 +167,7 @@ export default function EventsPanel() {
     <section>
       <div className="sect-head">
         <span className="sect-title">events /</span>
-        <button className="pxbtn pink" onClick={openNewForm}><TbPlus size={13} /> new</button>
+        <button className="pxbtn pink" disabled={saving} onClick={openNewForm}><TbPlus size={13} /> new</button>
       </div>
 
       {formOpen && (
@@ -148,6 +187,25 @@ export default function EventsPanel() {
           </FormField>
           <FormField label="sign-up link (optional), starting with https://">
             <input className="field" type="url" value={link} onChange={(e) => setLink(e.target.value)} />
+          </FormField>
+          {editing?.photo_path && (
+            <div>
+              <div className="hint" style={{ marginBottom: 4 }}>current photo</div>
+              <Image
+                src={galleryUrl(editing.photo_path)}
+                alt={`Current photo for ${editing.title}`}
+                width={160}
+                height={160}
+                style={{ objectFit: 'contain' }}
+              />
+              <label className="hint" style={{ display: 'block', marginTop: 4 }}>
+                <input type="checkbox" checked={removePhoto} onChange={(e) => setRemovePhoto(e.target.checked)} />{' '}
+                remove this photo when I save
+              </label>
+            </div>
+          )}
+          <FormField label={`${editing?.photo_path ? 'replace photo' : 'photo'} (optional): JPG, PNG or WebP, up to 5 MB`}>
+            <input ref={photoRef} type="file" accept={PHOTO_ACCEPT} />
           </FormField>
           {formError && <div className="err">{formError}</div>}
           <div style={{ display: 'flex', gap: 8 }}>
