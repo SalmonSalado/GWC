@@ -10,7 +10,7 @@ export const chapter = {
     'A community inclusive to all, we welcome you right here in the center of Newark.',
   activities: ['Workshops', 'Mentorship', 'Sisterhood'],
   // Links. Empty strings render as disabled buttons instead of dead links.
-  instagramUrl: '',
+  instagramUrl: 'https://www.instagram.com/gwc_run/',
   hqUrl: 'https://girlswhocode.com',
 }
 
