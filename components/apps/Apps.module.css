@@ -79,6 +79,32 @@
 .eventPhoto { display: block; width: auto; height: auto; max-width: 100%; max-height: 420px; margin-top: 12px; }
 .pastEvents { margin-top: 26px; }
 
+/* Blog */
+.postList { list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.postButton {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  font: 14px/1.55 var(--os-mono);
+  color: var(--os-ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: #fdfdfb;
+  border: 2px solid #b4b4b4;
+  cursor: pointer;
+}
+.postButton:hover { border-color: var(--os-ink); }
+.postTitle { display: block; margin-bottom: 4px; font: 500 17px/1.2 var(--os-pixel); }
+.postInfo { font-weight: 700; color: var(--teal-deep); }
+
+/* One full post. The preview in /admin uses these too. */
+.post { font: 14px/1.7 var(--os-mono); color: var(--os-ink); overflow-wrap: anywhere; }
+.post h3 { font: 500 24px/1.15 var(--os-pixel); margin-bottom: 6px; }
+.post h4 { font: 500 19px/1.2 var(--os-pixel); margin: 22px 0 6px; }
+.post p + p { margin-top: 14px; }
+.post a { color: var(--teal-deep); }
+.postPreview { max-width: 620px; padding: 22px 24px; background: #eeeeec; border: 2px solid #b4b4b4; }
+
 /* Camera roll */
 .photos {
   display: grid;
@@ -124,4 +150,5 @@
 
 @media (max-width: 700px) {
   .props { flex-direction: column; }
+  .postPreview { padding: 12px 8px; }
 }

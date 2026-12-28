@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import {
   TbFolder, TbHome, TbCamera, TbPlus, TbTrash, TbPencil,
-  TbCalendar, TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft, TbArrowUp, TbArrowDown,
+  TbCalendar, TbNews, TbUpload, TbLock, TbBan, TbGridDots, TbWifi, TbArrowLeft, TbArrowUp, TbArrowDown,
 } from 'react-icons/tb'
+import BlogPanel from './BlogPanel'
 import EventsPanel from './EventsPanel'
 import FormField from './FormField'
 import { authLink, supabase } from '@/lib/supabase'
@@ -42,7 +43,9 @@ export default function AdminPage() {
   const [passBusy, setPassBusy] = useState(false)
 
   // tabs
-  const [tab, setTab] = useState<'home' | 'eboard' | 'roll' | 'events'>('home')
+  const [tab, setTab] = useState<'home' | 'eboard' | 'roll' | 'events' | 'blog'>('home')
+  // true while the blog form has changes that aren't saved
+  const [blogUnsaved, setBlogUnsaved] = useState(false)
 
   // eboard
   const [members, setMembers] = useState<EboardMember[]>([])
@@ -108,6 +111,7 @@ export default function AdminPage() {
     init()
   }
   async function signOut() {
+    if (blogUnsaved && !confirm('Your blog post has unsaved changes. Sign out without saving them?')) return
     await supabase.auth.signOut()
     setPhase('login')
   }
@@ -382,7 +386,7 @@ export default function AdminPage() {
               <button className={`navf ${tab === 'eboard' ? 'on' : ''}`} onClick={() => setTab('eboard')}><TbFolder color="#b88a1e" size={16} />eboard</button>
               <button className={`navf ${tab === 'roll' ? 'on' : ''}`} onClick={() => setTab('roll')}><TbCamera color="#d9589a" size={16} />camera_roll</button>
               <button className={`navf ${tab === 'events' ? 'on' : ''}`} onClick={() => setTab('events')}><TbCalendar color="#0f7f7a" size={16} />events</button>
-              <button className="navf disabled" title="no table yet" disabled><TbFolder color="#b88a1e" size={16} />blog</button>
+              <button className={`navf ${tab === 'blog' ? 'on' : ''}`} onClick={() => setTab('blog')}><TbNews color="#33408f" size={16} />blog</button>
               <div className="signin">signed in as<br />{who}<br /><a onClick={signOut}>sign out</a></div>
             </nav>
 
@@ -395,7 +399,7 @@ export default function AdminPage() {
                     <div className="gitem" onClick={() => setTab('eboard')}><TbFolder size={30} color="#e3b94a" /><span>eboard</span></div>
                     <div className="gitem" onClick={() => setTab('roll')}><TbCamera size={30} color="#d9589a" /><span>camera_roll</span></div>
                     <div className="gitem" onClick={() => setTab('events')}><TbCalendar size={30} color="#0f7f7a" /><span>events</span></div>
-                    <div className="gitem locked"><TbFolder size={30} color="#e3b94a" /><span>blog</span></div>
+                    <div className="gitem" onClick={() => setTab('blog')}><TbNews size={30} color="#33408f" /><span>blog</span></div>
                   </div>
                 </section>
               )}
@@ -462,6 +466,11 @@ export default function AdminPage() {
               )}
 
               {tab === 'events' && <EventsPanel />}
+
+              {/* BLOG: hidden instead of removed, so switching tabs doesn't lose unsaved writing */}
+              <div hidden={tab !== 'blog'}>
+                <BlogPanel onUnsavedChange={setBlogUnsaved} />
+              </div>
 
               {/* CAMERA ROLL */}
               {tab === 'roll' && (

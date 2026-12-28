@@ -103,6 +103,18 @@ export function CalendarIcon(props: IconProps) {
   )
 }
 
+export function NewspaperIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M25 10h4v18h-4z" fill="#c9c9c4" stroke="#2b2b2b" />
+      <path d="M3 4h22v24H3z" fill="#fbfbf8" stroke="#2b2b2b" />
+      <path d="M6 7h16v4H6z" fill="#f08bab" />
+      <path d="M6 14h7v6H6z" fill="#1aa5a0" />
+      <path d="M15 14h7v1h-7zM15 16h7v1h-7zM15 18h7v1h-7zM6 22h16v1H6zM6 24h12v1H6z" fill="#6a7fa8" />
+    </Svg>
+  )
+}
+
 const PERSON_COLORS = [
   { bg: '#fde4ec', shirt: '#f08bab' },
   { bg: '#d8f1ef', shirt: '#1aa5a0' },
